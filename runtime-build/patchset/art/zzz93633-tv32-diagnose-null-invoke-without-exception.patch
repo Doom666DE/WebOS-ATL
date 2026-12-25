@@ -1,0 +1,26 @@
+diff --git a/art/runtime/interpreter/interpreter_common.h b/art/runtime/interpreter/interpreter_common.h
+--- a/art/runtime/interpreter/interpreter_common.h
++++ b/art/runtime/interpreter/interpreter_common.h
+@@ -189,8 +189,22 @@
+     called_method = FindMethodToCall<type, do_access_check>(
+         method_idx, resolved_method, &receiver, sf_method, self);
+   }
+   if (UNLIKELY(called_method == nullptr)) {
++    // Preserve ART's invariant and abort, but identify the invoke that violated it.
++    if (UNLIKELY(!self->IsExceptionPending())) {
++      LOG(ERROR) << "ATL invoke resolution returned nullptr without an exception"
++                 << " caller=" << ArtMethod::PrettyMethod(sf_method)
++                 << " dex_pc=" << shadow_frame.GetDexPC()
++                 << " method_idx=" << method_idx
++                 << " invoke_type=" << static_cast<int>(type)
++                 << " quick=" << is_quick
++                 << " access_check=" << do_access_check
++                 << " mterp=" << is_mterp
++                 << " resolved=" << (resolved_method == nullptr
++                                        ? "<none>"
++                                        : ArtMethod::PrettyMethod(resolved_method));
++    }
+     CHECK(self->IsExceptionPending());
+     result->SetJ(0);
+     return false;
+   }
