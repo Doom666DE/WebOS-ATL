@@ -43,3 +43,7 @@ References:
 - New host tests: actual mode, disabled override, legacy mode.
 - Existing upstream ClearKey test unchanged.
 - Not yet installed on a TV; does not implement Widevine/PlayReady.
+
+## Session lifecycle follow-up
+
+The second patch tracks session ownership and releases all owned sessions on close/release. Unknown or closed sessions cannot silently alter counters or accept a license response. The existing per-instance limit is enforced. Host tests use synthetic ClearKey material only; no real media license or credential is accessed.

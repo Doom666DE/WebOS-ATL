@@ -1,0 +1,139 @@
+diff --git a/src/api-impl/android/media/MediaDrm.java b/src/api-impl/android/media/MediaDrm.java
+index b11e154..bc64f8a 100644
+--- a/src/api-impl/android/media/MediaDrm.java
++++ b/src/api-impl/android/media/MediaDrm.java
+@@ -4,6 +4,7 @@ import android.os.Handler;
+ import android.os.PersistableBundle;
+ 
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+@@ -146,7 +147,8 @@ public final class MediaDrm implements AutoCloseable {
+ 	};
+ 
+ 	private final UUID mUuid;
+-	private int mOpenSessions = 0;
++	private final List<byte[]> mSessions = new ArrayList<>();
++	private boolean mReleased;
+ 
+ 	/* tv32: ATL_DRM_STUB=0 (an app's settings) reports no DRM at all, as Android does on a device without a CDM:
+ 	 * an app that picks a protected stream because MediaDrm answered, and then fails at the key request, takes
+@@ -233,20 +235,22 @@ public final class MediaDrm implements AutoCloseable {
+ 		return newSessionId();
+ 	}
+ 
+-	public void closeSession(byte[] sessionId) {
+-		if (mOpenSessions > 0) {
+-			mOpenSessions--;
+-		}
++	public synchronized void closeSession(byte[] sessionId) {
++		int index = sessionIndex(sessionId);
++		if (index < 0) return;
++		byte[] owned = mSessions.remove(index);
+ 		if (AtlClearKey.is(mUuid))
+-			AtlClearKey.close(sessionId);
++			AtlClearKey.close(owned);
+ 	}
+ 
+-	public KeyRequest getKeyRequest(byte[] scope, byte[] init, String mimeType,
++	public synchronized KeyRequest getKeyRequest(byte[] scope, byte[] init, String mimeType,
+ 			int keyType, HashMap<String, String> optionalParameters)
+ 			throws MediaDrmException {
+ 		/* tv32: ClearKey is done in software (AtlClearKey); the request names the init data's key ids */
+-		if (AtlClearKey.is(mUuid))
++		if (AtlClearKey.is(mUuid)) {
++			requireOwnedSession(scope);
+ 			return new KeyRequest(AtlClearKey.keyRequest(init, mimeType, keyType), "", KeyRequest.REQUEST_TYPE_INITIAL);
++		}
+ 		/* tv32: which DRM a stream wants, for the problem report: Widevine and PlayReady cannot be done (their CDM
+ 		 * is the TV's own, for LG's apps) */
+ 		System.err.println("ATL: DRM: key request for " + schemeName(mUuid) + " (" + mUuid + "), " + mimeType + ", "
+@@ -254,9 +258,10 @@ public final class MediaDrm implements AutoCloseable {
+ 		throw new MediaDrmException("ATL: no CDM - key requests unsupported");
+ 	}
+ 
+-	public byte[] provideKeyResponse(byte[] scope, byte[] response)
++	public synchronized byte[] provideKeyResponse(byte[] scope, byte[] response)
+ 			throws MediaDrmException {
+ 		if (AtlClearKey.is(mUuid)) {
++			requireOwnedSession(scope);
+ 			try {
+ 				AtlClearKey.provide(scope, response);
+ 			} catch (AtlClearKey.Failure e) {
+@@ -268,16 +273,16 @@ public final class MediaDrm implements AutoCloseable {
+ 		throw new MediaDrmException("ATL: no CDM - key responses unsupported");
+ 	}
+ 
+-	public HashMap<String, String> queryKeyStatus(byte[] sessionId) {
+-		return AtlClearKey.keyStatus(sessionId);
++	public synchronized HashMap<String, String> queryKeyStatus(byte[] sessionId) {
++		return sessionIndex(sessionId) >= 0 ? AtlClearKey.keyStatus(sessionId) : new HashMap<String, String>();
+ 	}
+ 
+ 	public int getSecurityLevel(byte[] sessionId) {
+ 		return SECURITY_LEVEL_SW_SECURE_CRYPTO;
+ 	}
+ 
+-	public void removeKeys(byte[] sessionId) {
+-		if (AtlClearKey.is(mUuid))
++	public synchronized void removeKeys(byte[] sessionId) {
++		if (sessionIndex(sessionId) >= 0 && AtlClearKey.is(mUuid))
+ 			AtlClearKey.removeKeys(sessionId);
+ 	}
+ 
+@@ -339,15 +344,20 @@ public final class MediaDrm implements AutoCloseable {
+ 		return 16;
+ 	}
+ 
+-	public int getOpenSessionCount() {
+-		return mOpenSessions;
++	public synchronized int getOpenSessionCount() {
++		return mSessions.size();
+ 	}
+ 
+ 	@Override
+ 	public void close() {
++		release();
+ 	}
+ 
+-	public void release() {
++	public synchronized void release() {
++		if (mReleased) return;
++		mReleased = true;
++		if (AtlClearKey.is(mUuid)) for (byte[] id : mSessions) AtlClearKey.close(id);
++		mSessions.clear();
+ 	}
+ 
+ 	private static String schemeName(UUID uuid) {
+@@ -361,7 +371,19 @@ public final class MediaDrm implements AutoCloseable {
+ 				|| PLAYREADY_UUID.equals(uuid);
+ 	}
+ 
+-	private synchronized byte[] newSessionId() {
++	private int sessionIndex(byte[] id) {
++		if (id == null) return -1;
++		for (int i = 0; i < mSessions.size(); i++) if (Arrays.equals(id, mSessions.get(i))) return i;
++		return -1;
++	}
++
++	private void requireOwnedSession(byte[] id) throws MediaDrmException {
++		if (mReleased || sessionIndex(id) < 0) throw new MediaDrmException("ATL: session is not open in this instance");
++	}
++
++	private synchronized byte[] newSessionId() throws MediaDrmException {
++		if (mReleased) throw new MediaDrmException("ATL: MediaDrm is released");
++		if (mSessions.size() >= getMaxSessionCount()) throw new MediaDrmException("ATL: session limit reached");
+ 		byte[] sessionId = new byte[16];
+ 		int id;
+ 		synchronized (MediaDrm.class) { /* the counter is shared: ClearKey keeps keys by session id */
+@@ -371,7 +393,7 @@ public final class MediaDrm implements AutoCloseable {
+ 		sessionId[13] = (byte) ((id >> 16) & 0xff);
+ 		sessionId[14] = (byte) ((id >> 8) & 0xff);
+ 		sessionId[15] = (byte) (id & 0xff);
+-		mOpenSessions++;
++		mSessions.add(sessionId.clone());
+ 		if (AtlClearKey.is(mUuid))
+ 			AtlClearKey.open(sessionId);
+ 		return sessionId;
