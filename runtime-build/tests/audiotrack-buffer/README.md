@@ -13,3 +13,5 @@ returns ERROR_BAD_VALUE for malformed parameters as required by the Android
 AudioTrack API. No native decoder/sink code changed.
 
 Reference: https://developer.android.com/reference/android/media/AudioTrack
+
+The follow-up 1570 patch rejects invalid explicit write modes in the byte[], short[], and float[] overloads before entry into the sink; run python3 run_array.py /path/to/patched/AudioTrack.java.
