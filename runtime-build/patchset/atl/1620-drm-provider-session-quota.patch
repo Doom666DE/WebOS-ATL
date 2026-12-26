@@ -1,0 +1,129 @@
+diff --git a/src/api-impl/android/media/AtlDrmProviders.java b/src/api-impl/android/media/AtlDrmProviders.java
+index 5279e2a..3cd2161 100644
+--- a/src/api-impl/android/media/AtlDrmProviders.java
++++ b/src/api-impl/android/media/AtlDrmProviders.java
+@@ -1,6 +1,8 @@
+ package android.media;
+ 
+ import java.util.ArrayList;
++import java.util.IdentityHashMap;
++import java.util.Map;
+ import java.util.List;
+ import java.util.UUID;
+ 
+@@ -21,6 +23,7 @@ final class AtlDrmProviders {
+         boolean supportsContainer(String mime);
+         boolean supportsLevel(int securityLevel);
+         UUID advertisedScheme();
++        int maxSessions();
+     }
+ 
+     // Only the existing built-in ClearKey provider is implemented in this ATL release.
+@@ -32,9 +35,43 @@ final class AtlDrmProviders {
+         }
+         public boolean supportsLevel(int level) { return level == MediaDrm.SECURITY_LEVEL_SW_SECURE_CRYPTO; }
+         public UUID advertisedScheme() { return MediaDrm.CLEARKEY_UUID; }
++        public int maxSessions() { return 16; }
+     };
+ 
+     private static final Provider[] INSTALLED = { CLEAR_KEY };
++    private static final Map<Provider, Integer> OPEN = new IdentityHashMap<>();
++
++    private static Provider providerFor(UUID scheme) {
++        for (Provider p : INSTALLED) if (p.handles(scheme)) return p;
++        return null;
++    }
++
++    static synchronized int openSessionCount(UUID scheme) {
++        Provider p = providerFor(scheme);
++        return p == null ? 0 : OPEN.getOrDefault(p, 0);
++    }
++
++    static int maxSessionCount(UUID scheme) {
++        Provider p = providerFor(scheme);
++        return p == null ? 0 : p.maxSessions();
++    }
++
++    static synchronized boolean reserveSession(UUID scheme) {
++        Provider p = providerFor(scheme);
++        if (p == null) return false;
++        int count = OPEN.getOrDefault(p, 0);
++        if (count >= p.maxSessions()) return false;
++        OPEN.put(p, count + 1);
++        return true;
++    }
++
++    static synchronized void releaseSession(UUID scheme) {
++        Provider p = providerFor(scheme);
++        if (p == null) return;
++        int count = OPEN.getOrDefault(p, 0);
++        if (count <= 1) OPEN.remove(p);
++        else OPEN.put(p, count - 1);
++    }
+ 
+     static boolean supports(UUID scheme) {
+         for (Provider p : INSTALLED) if (p.handles(scheme)) return true;
+diff --git a/src/api-impl/android/media/MediaDrm.java b/src/api-impl/android/media/MediaDrm.java
+index bc64f8a..4dfb8f1 100644
+--- a/src/api-impl/android/media/MediaDrm.java
++++ b/src/api-impl/android/media/MediaDrm.java
+@@ -241,6 +241,7 @@ public final class MediaDrm implements AutoCloseable {
+ 		byte[] owned = mSessions.remove(index);
+ 		if (AtlClearKey.is(mUuid))
+ 			AtlClearKey.close(owned);
++		if (AtlDrmProviders.actualMode()) AtlDrmProviders.releaseSession(mUuid);
+ 	}
+ 
+ 	public synchronized KeyRequest getKeyRequest(byte[] scope, byte[] init, String mimeType,
+@@ -341,11 +342,11 @@ public final class MediaDrm implements AutoCloseable {
+ 	}
+ 
+ 	public int getMaxSessionCount() {
+-		return 16;
++		return AtlDrmProviders.actualMode() ? AtlDrmProviders.maxSessionCount(mUuid) : 16;
+ 	}
+ 
+ 	public synchronized int getOpenSessionCount() {
+-		return mSessions.size();
++		return AtlDrmProviders.actualMode() ? AtlDrmProviders.openSessionCount(mUuid) : mSessions.size();
+ 	}
+ 
+ 	@Override
+@@ -357,6 +358,7 @@ public final class MediaDrm implements AutoCloseable {
+ 		if (mReleased) return;
+ 		mReleased = true;
+ 		if (AtlClearKey.is(mUuid)) for (byte[] id : mSessions) AtlClearKey.close(id);
++		if (AtlDrmProviders.actualMode()) for (byte[] id : mSessions) AtlDrmProviders.releaseSession(mUuid);
+ 		mSessions.clear();
+ 	}
+ 
+@@ -383,7 +385,7 @@ public final class MediaDrm implements AutoCloseable {
+ 
+ 	private synchronized byte[] newSessionId() throws MediaDrmException {
+ 		if (mReleased) throw new MediaDrmException("ATL: MediaDrm is released");
+-		if (mSessions.size() >= getMaxSessionCount()) throw new MediaDrmException("ATL: session limit reached");
++		if (!AtlDrmProviders.actualMode() && mSessions.size() >= getMaxSessionCount()) throw new MediaDrmException("ATL: session limit reached");
+ 		byte[] sessionId = new byte[16];
+ 		int id;
+ 		synchronized (MediaDrm.class) { /* the counter is shared: ClearKey keeps keys by session id */
+@@ -393,9 +395,16 @@ public final class MediaDrm implements AutoCloseable {
+ 		sessionId[13] = (byte) ((id >> 16) & 0xff);
+ 		sessionId[14] = (byte) ((id >> 8) & 0xff);
+ 		sessionId[15] = (byte) (id & 0xff);
+-		mSessions.add(sessionId.clone());
+-		if (AtlClearKey.is(mUuid))
+-			AtlClearKey.open(sessionId);
+-		return sessionId;
++		boolean reserved = AtlDrmProviders.actualMode();
++		if (reserved && !AtlDrmProviders.reserveSession(mUuid)) throw new MediaDrmException("ATL: provider session limit reached");
++		try {
++			if (AtlClearKey.is(mUuid)) AtlClearKey.open(sessionId);
++			mSessions.add(sessionId.clone());
++			return sessionId;
++		} catch (RuntimeException | Error failure) {
++			if (AtlClearKey.is(mUuid)) AtlClearKey.close(sessionId);
++			if (reserved) AtlDrmProviders.releaseSession(mUuid);
++			throw failure;
++		}
+ 	}
+ }
