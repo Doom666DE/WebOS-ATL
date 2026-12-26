@@ -1,0 +1,13 @@
+name: C7 service-resolution test build
+on:
+  push:
+    branches: [c7-service-preflight-0259]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  runtime:
+    uses: ./.github/workflows/atl-build32.yml
+    with:
+      name: c7-service-preflight
+      rebuild: atl

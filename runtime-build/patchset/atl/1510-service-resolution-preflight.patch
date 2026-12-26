@@ -1,0 +1,32 @@
+diff --git a/src/api-impl/android/atl/ATLLoadedApp.java b/src/api-impl/android/atl/ATLLoadedApp.java
+index 92b5617..30d533f 100644
+--- a/src/api-impl/android/atl/ATLLoadedApp.java
++++ b/src/api-impl/android/atl/ATLLoadedApp.java
+@@ -405,14 +405,25 @@ public final class ATLLoadedApp {
+ 		final String className = component.getClassName();
+ 		final ComponentName resolvedComponent = component;
+ 
++		// Resolution must fail before returning success if the declared class
++		// cannot be loaded or is not constructible as a Service. Otherwise
++		// bindService returns true, the asynchronous Runnable fails, and
++		// callers can wait indefinitely for onServiceConnected.
++		final Constructor<? extends Service> serviceConstructor;
++		try {
++			Class<? extends Service> cls = this.loadClass(className).asSubclass(Service.class);
++			serviceConstructor = cls.getDeclaredConstructor();
++		} catch (ReflectiveOperationException | ClassCastException | LinkageError | SecurityException e) {
++			Slog.e(TAG, "startService: unavailable service " + className, e);
++			return null;
++		}
++
+ 		new Handler(Looper.getMainLooper()).post(new Runnable() {
+ 			@Override
+ 			public void run() {
+ 				try {
+ 					Service service = running_services.get(className);
+ 					if (service == null) {
+-						Class<? extends Service> cls = ATLLoadedApp.this.loadClass(className).asSubclass(Service.class);
+-						Constructor<? extends Service> serviceConstructor = cls.getDeclaredConstructor();
+ 						serviceConstructor.setAccessible(true);
+ 						service = serviceConstructor.newInstance();
+ 						service.attachBaseContext(new ContextImpl(
