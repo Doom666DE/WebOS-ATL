@@ -1,0 +1,48 @@
+diff --git a/src/api-impl/android/net/Network.java b/src/api-impl/android/net/Network.java
+index 896957a..036efd8 100644
+--- a/src/api-impl/android/net/Network.java
++++ b/src/api-impl/android/net/Network.java
+@@ -1,6 +1,13 @@
+ package android.net;
+ 
+ import javax.net.SocketFactory;
++import java.io.IOException;
++import java.net.InetAddress;
++import java.net.UnknownHostException;
++import java.net.URL;
++import java.net.URLConnection;
++import java.net.MalformedURLException;
++import java.net.Proxy;
+ 
+ public class Network {
+ 	public final int netId;
+@@ -26,6 +33,29 @@ public class Network {
+ 		return SocketFactory.getDefault();
+ 	}
+ 
++	/* ATL uses one host network; use the same resolver and URL stack as its sockets.
++	 * Do not change the process proxy, TLS verification, or host routing. */
++	public InetAddress getByName(String host) throws UnknownHostException {
++		return InetAddress.getByName(host);
++	}
++
++	public InetAddress[] getAllByName(String host) throws UnknownHostException {
++		return InetAddress.getAllByName(host);
++	}
++
++	public URLConnection openConnection(URL url) throws IOException {
++		if (!"http".equalsIgnoreCase(url.getProtocol()) && !"https".equalsIgnoreCase(url.getProtocol()))
++			throw new MalformedURLException("Network.openConnection requires HTTP or HTTPS");
++		return url.openConnection();
++	}
++
++	public URLConnection openConnection(URL url, Proxy proxy) throws IOException {
++		if (proxy == null) throw new IllegalArgumentException("proxy is null");
++		if (!"http".equalsIgnoreCase(url.getProtocol()) && !"https".equalsIgnoreCase(url.getProtocol()))
++			throw new MalformedURLException("Network.openConnection requires HTTP or HTTPS");
++		return url.openConnection(proxy);
++	}
++
+ 	@Override
+ 	public boolean equals(Object obj) {
+ 		return obj instanceof Network && ((Network)obj).netId == netId;
