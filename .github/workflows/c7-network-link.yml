@@ -1,0 +1,13 @@
+name: C7 network link test build
+on:
+  push:
+    branches: [c7-network-link-0259]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  runtime:
+    uses: ./.github/workflows/atl-build32.yml
+    with:
+      name: c7-network-link
+      rebuild: atl

@@ -1,0 +1,1 @@
+Run these fixture tests against the patched ATL LinkProperties.java with a real org.json implementation on the host classpath. No user data or network requests. Compile both Java tests and LinkProperties.java, then run android.net.LinkPropertiesRouteTest and android.net.LinkPropertiesDnsTest. The TV probe compares actual default interface and Connection Manager DNS count.

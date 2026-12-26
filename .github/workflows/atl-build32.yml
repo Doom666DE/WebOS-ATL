@@ -49,7 +49,7 @@ on:
         type: boolean
         default: false
 permissions:
-  contents: write
+  contents: read
   actions: write  # replace a stale build environment cache entry
 jobs:
   build:
@@ -189,19 +189,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/a32/cache/libatlskia.so
           key: atl32-skia-${{ hashFiles('runtime-build/build/32/atlskia/**') }}
-      - name: Upload to release builds
-        env:
-          GH_TOKEN: ${{ github.token }}
-          F: ${{ steps.post.outputs.file }}
-        run: |
-          # release builds hit the 1000-asset cap on 2026-11-14; new images go to builds-2 (builds kept as history)
-          REL=builds-2
-          gh release view $REL -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create $REL -R "$GITHUB_REPOSITORY" --prerelease --title $REL --notes "atl-build outputs" ||
-            gh release view $REL -R "$GITHUB_REPOSITORY" >/dev/null
-          gh release upload $REL -R "$GITHUB_REPOSITORY" "$F" "$F.sha256"
-          echo "### atl32 build" >> "$GITHUB_STEP_SUMMARY"
-          echo "asset \`$(basename "$F")\` sha256 \`${{ steps.post.outputs.sha256 }}\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload experimental runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: c7-network-link-${{ github.run_id }}
+          path: |
+            ${{ steps.post.outputs.file }}
+            ${{ steps.post.outputs.file }}.sha256
+          retention-days: 7
+          compression-level: 0
       - name: Compare with Oracle runtime32.sqfs (file list, sizes, sha256 per file)
         continue-on-error: true
         run: |
