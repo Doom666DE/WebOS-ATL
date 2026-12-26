@@ -1,0 +1,133 @@
+diff --git a/src/api-impl/android/media/AtlDrmProviders.java b/src/api-impl/android/media/AtlDrmProviders.java
+new file mode 100644
+index 0000000..5279e2a
+--- /dev/null
++++ b/src/api-impl/android/media/AtlDrmProviders.java
+@@ -0,0 +1,55 @@
++package android.media;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++
++/**
++ * Actual provider inventory, separate from MediaDrm's legacy UI-only compatibility stub.
++ * A vendor provider must be integrated and validated together with its authorized protected
++ * rendering path before it is added here. No runtime registration or artificial capability exists.
++ */
++final class AtlDrmProviders {
++    private AtlDrmProviders() {}
++
++    static boolean actualMode() {
++        return "actual".equals(System.getenv("ATL_DRM_CAPABILITIES"));
++    }
++
++    private interface Provider {
++        boolean handles(UUID scheme);
++        boolean supportsContainer(String mime);
++        boolean supportsLevel(int securityLevel);
++        UUID advertisedScheme();
++    }
++
++    // Only the existing built-in ClearKey provider is implemented in this ATL release.
++    private static final Provider CLEAR_KEY = new Provider() {
++        public boolean handles(UUID scheme) { return AtlClearKey.is(scheme); }
++        public boolean supportsContainer(String mime) {
++            // The currently implemented and verified reference path is CENC MP4.
++            return mime == null || "video/mp4".equals(mime) || "audio/mp4".equals(mime) || "cenc".equals(mime);
++        }
++        public boolean supportsLevel(int level) { return level == MediaDrm.SECURITY_LEVEL_SW_SECURE_CRYPTO; }
++        public UUID advertisedScheme() { return MediaDrm.CLEARKEY_UUID; }
++    };
++
++    private static final Provider[] INSTALLED = { CLEAR_KEY };
++
++    static boolean supports(UUID scheme) {
++        for (Provider p : INSTALLED) if (p.handles(scheme)) return true;
++        return false;
++    }
++
++    static boolean supports(UUID scheme, String mime, int level) {
++        for (Provider p : INSTALLED)
++            if (p.handles(scheme) && p.supportsContainer(mime) && p.supportsLevel(level)) return true;
++        return false;
++    }
++
++    static List<UUID> schemes() {
++        List<UUID> result = new ArrayList<>();
++        for (Provider p : INSTALLED) result.add(p.advertisedScheme());
++        return result;
++    }
++}
+diff --git a/src/api-impl/android/media/MediaDrm.java b/src/api-impl/android/media/MediaDrm.java
+index d6e9680..b11e154 100644
+--- a/src/api-impl/android/media/MediaDrm.java
++++ b/src/api-impl/android/media/MediaDrm.java
+@@ -161,25 +161,28 @@ public final class MediaDrm implements AutoCloseable {
+ 		 * get past construction; there is no CDM behind it. */
+ 		if (noDrm())
+ 			throw new UnsupportedSchemeException("ATL: no DRM (ATL_DRM_STUB=0)");
++		if (AtlDrmProviders.actualMode() && !AtlDrmProviders.supports(uuid))
++			throw new UnsupportedSchemeException("ATL: no installed provider for requested DRM");
+ 		mUuid = uuid;
+ 	}
+ 
+ 	public static boolean isCryptoSchemeSupported(UUID uuid) {
+-		return !noDrm() && isKnownScheme(uuid);
++		return !noDrm() && (AtlDrmProviders.actualMode() ? AtlDrmProviders.supports(uuid) : isKnownScheme(uuid));
+ 	}
+ 
+ 	public static boolean isCryptoSchemeSupported(UUID uuid, String mimeType) {
+-		return !noDrm() && isKnownScheme(uuid);
++		return !noDrm() && (AtlDrmProviders.actualMode() ? AtlDrmProviders.supports(uuid, mimeType, SECURITY_LEVEL_SW_SECURE_CRYPTO) : isKnownScheme(uuid));
+ 	}
+ 
+ 	public static boolean isCryptoSchemeSupported(UUID uuid, String mimeType, int securityLevel) {
+-		return !noDrm() && isKnownScheme(uuid) && securityLevel <= SECURITY_LEVEL_SW_SECURE_CRYPTO;
++		return !noDrm() && (AtlDrmProviders.actualMode() ? AtlDrmProviders.supports(uuid, mimeType, securityLevel) : isKnownScheme(uuid) && securityLevel <= SECURITY_LEVEL_SW_SECURE_CRYPTO);
+ 	}
+ 
+ 	public static List<UUID> getSupportedCryptoSchemes() {
+ 		List<UUID> schemes = new ArrayList<UUID>();
+ 		if (noDrm())
+ 			return schemes;
++		if (AtlDrmProviders.actualMode()) return AtlDrmProviders.schemes();
+ 		schemes.add(WIDEVINE_UUID);
+ 		schemes.add(CLEARKEY_UUID);
+ 		return schemes;
+@@ -192,13 +195,13 @@ public final class MediaDrm implements AutoCloseable {
+ 
+ 	public String getPropertyString(String propertyName) {
+ 		if (PROPERTY_SECURITY_LEVEL.equals(propertyName)) {
+-			return "L3";
++			return AtlDrmProviders.actualMode() ? "SW_SECURE_CRYPTO" : "L3";
+ 		} else if (PROPERTY_VENDOR.equals(propertyName)) {
+-			return "Google";
++			return AtlDrmProviders.actualMode() ? "ATL ClearKey" : "Google";
+ 		} else if (PROPERTY_VERSION.equals(propertyName)) {
+-			return "1.4";
++			return AtlDrmProviders.actualMode() ? "" : "1.4";
+ 		} else if (PROPERTY_DESCRIPTION.equals(propertyName)) {
+-			return "ATL MediaDrm stub (no CDM)";
++			return AtlDrmProviders.actualMode() ? "ATL built-in ClearKey provider" : "ATL MediaDrm stub (no CDM)";
+ 		} else if (PROPERTY_ALGORITHMS.equals(propertyName)) {
+ 			return "AESCTR";
+ 		} else if (PROPERTY_SYSTEM_ID.equals(propertyName)) {
+@@ -209,7 +212,7 @@ public final class MediaDrm implements AutoCloseable {
+ 
+ 	public byte[] getPropertyByteArray(String propertyName) {
+ 		if (PROPERTY_DEVICE_UNIQUE_ID.equals(propertyName)) {
+-			return DEVICE_UNIQUE_ID.clone();
++			return AtlDrmProviders.actualMode() ? new byte[0] : DEVICE_UNIQUE_ID.clone();
+ 		}
+ 		return new byte[0];
+ 	}
+@@ -225,6 +228,8 @@ public final class MediaDrm implements AutoCloseable {
+ 	}
+ 
+ 	public byte[] openSession(int securityLevel) throws MediaDrmException {
++		if (AtlDrmProviders.actualMode() && !AtlDrmProviders.supports(mUuid, null, securityLevel))
++			throw new MediaDrmException("ATL: requested security level has no installed provider");
+ 		return newSessionId();
+ 	}
+ 
