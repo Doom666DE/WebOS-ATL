@@ -1,0 +1,35 @@
+name: C7 legacy audio selection test build
+on:
+  push:
+    branches: [c7-legacy-audio-0260]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run capability regression tests
+        run: python3 native/atlvdec/capstest.py
+      - name: Cross-build native decoder using the upstream build script
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binutils-arm-linux-gnueabi
+          sh native/atlvdec/build.sh
+      - name: Verify C7 ABI and prepare test artifact
+        run: |
+          set -eu
+          mkdir -p c7-test
+          file native/out/atlvdec
+          arm-linux-gnueabi-objdump -T native/out/atlvdec | grep -o 'GLIBC_[0-9.]*' | sort -uV | tee c7-test/glibc-versions.txt
+          python3 -c 'from pathlib import Path; versions=[tuple(map(int,x[6:].split("."))) for x in Path("c7-test/glibc-versions.txt").read_text().splitlines()]; assert versions and max(versions)<=(2,19), versions'
+          cp native/out/atlvdec c7-test/atlvdec
+          (cd c7-test && sha256sum atlvdec > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c7-legacy-audio-0260
+          path: c7-test/
+          retention-days: 7
