@@ -1,0 +1,80 @@
+name: C7 stability bundle test IPK
+run-name: C7 stability bundle 0.2.260 test IPK
+on:
+  push:
+    branches: [c7-stability-package-0260]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  ipk:
+    name: Isolated manager test IPK
+    if: github.repository == 'Doom666DE/WebOS-ATL' && github.ref == 'refs/heads/c7-stability-package-0260'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VER: '0.2.260'
+      RUNTIME: atl32-c7-stability-bundle-0260-52028491921.sqfs
+      RUNTIME_SHA: '7dec925c062a44884921917cb047579687dc71eb6f868e5e3062273628516cf2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Confirm exact approved runtime source
+        run: |
+          test "$(git rev-parse HEAD^)" = 1c8c117b47be1d678e779114c12b13898ca7a59d
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/c7-stability-test-ipk.yml
+      - name: Run 32-bit ARM natively (no QEMU handlers)
+        run: bash .github/scripts/check-arm32.sh
+      - name: Host tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools zstd binutils-arm-linux-gnueabi libdeflate-tools > /dev/null
+      - name: Plan (build environment key)
+        id: plan
+        run: sudo -E env "PATH=$PATH" bash runtime-build/build/32/ci.sh plan "$GITHUB_WORKSPACE/runtime-build"
+      - name: Prepare armel build environment
+        uses: ./.github/actions/build-environment
+        with:
+          key: ${{ steps.plan.outputs.env_key }}
+      - name: Build container
+        run: docker run -d --name atl32-build --platform linux/arm/v5 atl32-env setarch linux32 sleep infinity
+      - name: Download exact verified runtime
+        run: |
+          mkdir -p rt
+          gh release download builds-2 -R "$GITHUB_REPOSITORY" -p "$RUNTIME" -p "$RUNTIME.sha256" -D rt
+          (cd rt && sha256sum -c "$RUNTIME.sha256")
+          echo "$RUNTIME_SHA  rt/$RUNTIME" | sha256sum -c -
+      - name: Cache FFmpeg libraries
+        id: c_ff
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: atl32-ffmpeg-${{ hashFiles('runtime-build/build/32/ffmpeg/**') }}
+      - name: Build FFmpeg decoders and demuxers
+        if: steps.c_ff.outputs.cache-hit != 'true'
+        run: bash runtime-build/build/32/ffmpeg/ffmpeg.sh build "$RUNNER_TEMP/ffmpeg"
+      - name: Save FFmpeg cache
+        if: steps.c_ff.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: atl32-ffmpeg-${{ hashFiles('runtime-build/build/32/ffmpeg/**') }}
+      - name: Build manager test IPK using upstream build script
+        env:
+          FFMPEG_LIBS: ${{ runner.temp }}/ffmpeg
+        run: bash manager/build/build.sh "rt/$RUNTIME" "$VER" out
+      - name: Verify output and write SHA-256
+        run: |
+          cd out
+          f="io.github.sarahahzub.webosatl_${VER}_arm.ipk"
+          test -s "$f"
+          sha256sum "$f" > "$f.sha256"
+          sha256sum -c "$f.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c7-stability-bundle-test-ipk-0260
+          path: |
+            out/io.github.sarahahzub.webosatl_0.2.260_arm.ipk
+            out/io.github.sarahahzub.webosatl_0.2.260_arm.ipk.sha256
+          retention-days: 30
+          compression-level: 0
