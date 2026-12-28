@@ -29,6 +29,7 @@ set -euo pipefail
 
 DIR=$(cd "$(dirname "$0")" && pwd)
 PATCH=$DIR/zz-gsk-composite-node-backport.patch
+RECOVERY_PATCH=$DIR/zz-webos3-frame-recovery.patch
 SNAPSHOT=${SNAPSHOT:-20261012T203600Z}
 DEB_DIR=${GTK_DEB_DIR:-$DIR/debs}
 JOBS=${GTK_JOBS:-$(nproc)}
@@ -36,7 +37,8 @@ DEBS="libgtk-4-1 libgtk-4-dev libgtk-4-common gir1.2-gtk-4.0"
 
 log() { echo "[gtk $(date -u +%T)] $*"; }
 [ -f "$PATCH" ] || { echo "no $PATCH" >&2; exit 1; }
-PATCH_SHA=$(sha256sum < "$PATCH" | cut -c1-64)
+[ -f "$RECOVERY_PATCH" ] || { echo "no $RECOVERY_PATCH" >&2; exit 1; }
+PATCH_SHA=$(cat "$PATCH" "$RECOVERY_PATCH" "$DIR/test_frame_recovery.py" | sha256sum | cut -c1-64)
 mkdir -p "$DEB_DIR"
 
 gtk_lib() { # path of the installed libgtk-4.so.1
@@ -177,6 +179,9 @@ apt-get source gtk4=4.18.6+ds-2
 cd gtk4-4.18.6+ds
 patch -p1 --dry-run < "$PATCH" || { echo "backport patch does not apply" >&2; exit 1; }
 patch -p1 --quiet < "$PATCH"
+patch -p1 --dry-run < "$RECOVERY_PATCH" || { echo "frame recovery patch does not apply" >&2; exit 1; }
+patch -p1 --quiet < "$RECOVERY_PATCH"
+python3 "$DIR/test_frame_recovery.py" gdk/wayland/gdksurface-wayland.c
 dpkg-buildpackage -b -uc -us
 # VH-DIAG: the staged lib is what dh_makeshlibs checked; print its symbols
 # now so a staged-vs-installed mismatch is visible in the log.

@@ -46,7 +46,7 @@ oracle_patches() { # the Oracle patches build-in-container.sh applies to <comp>,
 # ci.sh itself is hashed too, so a change to the post-restore gate
 # (verify_env_gtk) also forces a cold env build; never drop ci.sh from
 # envhash() or the gate can go stale while the cache lives on.
-envhash() { cat "$H/Dockerfile" "$H/env.sh" "$H/packages.lock" "$H/gtk/zz-gsk-composite-node-backport.patch" "$H/gtk/build-gtk.sh" "$H/ci.sh" | sha256sum | cut -c1-12; }
+envhash() { cat "$H/Dockerfile" "$H/env.sh" "$H/packages.lock" "$H/gtk/zz-gsk-composite-node-backport.patch" "$H/gtk/zz-webos3-frame-recovery.patch" "$H/gtk/test_frame_recovery.py" "$H/gtk/build-gtk.sh" "$H/ci.sh" | sha256sum | cut -c1-12; }
 
 dock() {
 	docker run --rm --platform linux/arm/v5 -e JOBS \

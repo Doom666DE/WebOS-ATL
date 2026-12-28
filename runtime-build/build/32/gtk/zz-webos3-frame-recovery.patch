@@ -1,0 +1,25 @@
+--- a/gdk/wayland/gdksurface-wayland.c
++++ b/gdk/wayland/gdksurface-wayland.c
+@@ -1006,6 +1006,22 @@
+       impl->pending.is_initial_configure = TRUE;
+       maybe_notify_mapped (surface);
+     }
++  else if (GDK_IS_TOPLEVEL (surface) &&
++           impl->awaiting_frame_frozen &&
++           impl->frame_callback != NULL &&
++           g_strcmp0 (g_getenv ("ATL_WEBOS3_FRAME_RESUME"), "1") == 0)
++    {
++      /* Old webOS compositors can retain a pending frame callback when
++       * minimizing a window. ATL's compatibility shim sends a fresh
++       * configure after a confirmed fullscreen restoration. Cancel the
++       * obsolete callback and release only its freeze; never mark it
++       * as a presented frame or synthesize presentation timing. */
++      g_clear_pointer (&impl->presentation_time, gdk_wayland_presentation_time_free);
++      gdk_wayland_surface_clear_frame_callback (impl);
++      impl->pending_frame_counter = 0;
++      impl->awaiting_frame_frozen = FALSE;
++      gdk_surface_thaw_updates (surface);
++    }
+ 
+   impl->has_uncommitted_ack_configure = TRUE;
+ 
