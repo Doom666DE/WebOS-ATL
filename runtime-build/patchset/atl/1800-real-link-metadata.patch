@@ -1,0 +1,329 @@
+From 6495767f8a953fa37f8bfc4a4d89e71a33b1693b Mon Sep 17 00:00:00 2001
+From: Doom666DE <Doom666DE@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 17:36:47 +0100
+Subject: [PATCH] Report observed link addresses and routing metadata
+
+LinkProperties returned empty lists even on a connected link. Describe the interface and its actual unicast IPv4/IPv6 routes without changing connectivity, proxy selection or security settings. Unknown or invalid data is omitted rather than invented.
+---
+ src/api-impl/android/net/IpPrefix.java       |  58 ++++++++++
+ src/api-impl/android/net/LinkAddress.java    |  53 +++++++++
+ src/api-impl/android/net/LinkProperties.java | 110 ++++++++++++++++++-
+ src/api-impl/android/net/RouteInfo.java      |  48 ++++++++
+ 4 files changed, 263 insertions(+), 6 deletions(-)
+ create mode 100755 src/api-impl/android/net/IpPrefix.java
+ create mode 100755 src/api-impl/android/net/LinkAddress.java
+ create mode 100755 src/api-impl/android/net/RouteInfo.java
+
+diff --git a/src/api-impl/android/net/IpPrefix.java b/src/api-impl/android/net/IpPrefix.java
+new file mode 100755
+index 0000000..21d6c2c
+--- /dev/null
++++ b/src/api-impl/android/net/IpPrefix.java
+@@ -0,0 +1,58 @@
++package android.net;
++
++import android.os.Parcel;
++import android.os.Parcelable;
++import java.net.InetAddress;
++import java.net.UnknownHostException;
++import java.util.Arrays;
++
++/** A normalized numeric network prefix. No name lookup is performed. */
++public final class IpPrefix implements Parcelable {
++    private final byte[] bytes;
++    private final int length;
++    public IpPrefix(InetAddress address, int prefixLength) { this(address == null ? null : address.getAddress(), prefixLength); }
++    public IpPrefix(byte[] address, int prefixLength) {
++        if (address == null || (address.length != 4 && address.length != 16) || prefixLength < 0 || prefixLength > address.length * 8)
++            throw new IllegalArgumentException("Invalid IP prefix");
++        this.bytes = address.clone(); this.length = prefixLength;
++        for (int i = prefixLength; i < bytes.length * 8; i++) bytes[i / 8] &= ~(1 << (7 - i % 8));
++    }
++    public IpPrefix(String prefix) { this(parseAddress(prefix), parseLength(prefix)); }
++    static int parseLength(String text) {
++        if (text == null || text.indexOf('/') < 1 || text.indexOf('/') != text.lastIndexOf('/')) throw new IllegalArgumentException("Invalid prefix");
++        return Integer.parseInt(text.substring(text.indexOf('/') + 1));
++    }
++    static InetAddress parseAddress(String text) {
++        parseLength(text);
++        String addr = text.substring(0, text.indexOf('/'));
++        try {
++            if (addr.indexOf(':') >= 0 && addr.matches("[0-9a-fA-F:.]+")) return InetAddress.getByName(addr);
++            String[] parts = addr.split("\\.", -1);
++            if (parts.length != 4) throw new IllegalArgumentException("Invalid address");
++            byte[] raw = new byte[4];
++            for (int i = 0; i < 4; i++) {
++                if (!parts[i].matches("[0-9]{1,3}")) throw new IllegalArgumentException("Invalid address");
++                int p = Integer.parseInt(parts[i]); if (p > 255) throw new IllegalArgumentException("Invalid address"); raw[i] = (byte)p;
++            }
++            return InetAddress.getByAddress(raw);
++        } catch (UnknownHostException e) { throw new IllegalArgumentException(e); }
++    }
++    public InetAddress getAddress() { try { return InetAddress.getByAddress(bytes); } catch (UnknownHostException e) { throw new AssertionError(e); } }
++    public byte[] getRawAddress() { return bytes.clone(); }
++    public int getPrefixLength() { return length; }
++    public boolean isIPv4() { return bytes.length == 4; }
++    public boolean isIPv6() { return bytes.length == 16; }
++    public boolean contains(InetAddress address) {
++        if (address == null || address.getAddress().length != bytes.length) return false;
++        return equals(new IpPrefix(address, length));
++    }
++    public boolean equals(Object other) { return other instanceof IpPrefix && length == ((IpPrefix)other).length && Arrays.equals(bytes, ((IpPrefix)other).bytes); }
++    public int hashCode() { return 31 * length + Arrays.hashCode(bytes); }
++    public String toString() { return getAddress().getHostAddress() + "/" + length; }
++    public int describeContents() { return 0; }
++    public void writeToParcel(Parcel out, int flags) { out.writeByteArray(bytes); out.writeInt(length); }
++    public static final Parcelable.Creator<IpPrefix> CREATOR = new Parcelable.Creator<IpPrefix>() {
++        public IpPrefix createFromParcel(Parcel in) { return new IpPrefix(in.createByteArray(), in.readInt()); }
++        public IpPrefix[] newArray(int size) { return new IpPrefix[size]; }
++    };
++}
+diff --git a/src/api-impl/android/net/LinkAddress.java b/src/api-impl/android/net/LinkAddress.java
+new file mode 100755
+index 0000000..9b66517
+--- /dev/null
++++ b/src/api-impl/android/net/LinkAddress.java
+@@ -0,0 +1,53 @@
++package android.net;
++
++import android.os.Parcel;
++import android.os.Parcelable;
++import java.net.InetAddress;
++import java.net.UnknownHostException;
++import java.util.Objects;
++
++/** An actual address and prefix assigned to a host interface. */
++public class LinkAddress implements Parcelable {
++    private final InetAddress address;
++    private final int prefixLength;
++    private final int flags;
++    private final int scope;
++
++    public LinkAddress(InetAddress address, int prefixLength) {
++        this(address, prefixLength, 0, address == null ? 0 : address.isAnyLocalAddress() ? 254 : address.isLoopbackAddress() ? 254 : address.isLinkLocalAddress() ? 253 : (address instanceof java.net.Inet6Address && address.isSiteLocalAddress()) ? 200 : 0);
++    }
++    public LinkAddress(InetAddress address, int prefixLength, int flags, int scope) {
++        if (address == null || address.isMulticastAddress() || prefixLength < 0 || prefixLength > address.getAddress().length * 8)
++            throw new IllegalArgumentException("Invalid link address");
++        this.address = address;
++        this.prefixLength = prefixLength;
++        this.flags = flags;
++        this.scope = scope;
++    }
++    public LinkAddress(String value) { this(IpPrefix.parseAddress(value), IpPrefix.parseLength(value)); }
++    public InetAddress getAddress() { return address; }
++    public int getPrefixLength() { return prefixLength; }
++    public int getNetworkPrefixLength() { return prefixLength; }
++    public int getFlags() { return flags; }
++    public int getScope() { return scope; }
++    public boolean isIpv4() { return address.getAddress().length == 4; }
++    public boolean isIpv6() { return address.getAddress().length == 16; }
++    public boolean equals(Object other) {
++        if (!(other instanceof LinkAddress)) return false;
++        LinkAddress that = (LinkAddress) other;
++        return address.equals(that.address) && prefixLength == that.prefixLength && flags == that.flags && scope == that.scope;
++    }
++    public int hashCode() { return Objects.hash(address, prefixLength, flags, scope); }
++    public String toString() { return address.getHostAddress() + "/" + prefixLength; }
++    public int describeContents() { return 0; }
++    public void writeToParcel(Parcel out, int flags) {
++        out.writeByteArray(address.getAddress()); out.writeInt(prefixLength); out.writeInt(this.flags); out.writeInt(scope);
++    }
++    public static final Parcelable.Creator<LinkAddress> CREATOR = new Parcelable.Creator<LinkAddress>() {
++        public LinkAddress createFromParcel(Parcel in) {
++            try { return new LinkAddress(InetAddress.getByAddress(in.createByteArray()), in.readInt(), in.readInt(), in.readInt()); }
++            catch (UnknownHostException e) { throw new IllegalArgumentException(e); }
++        }
++        public LinkAddress[] newArray(int size) { return new LinkAddress[size]; }
++    };
++}
+diff --git a/src/api-impl/android/net/LinkProperties.java b/src/api-impl/android/net/LinkProperties.java
+index 5be7d8c..e1f4d56 100644
+--- a/src/api-impl/android/net/LinkProperties.java
++++ b/src/api-impl/android/net/LinkProperties.java
+@@ -1,11 +1,17 @@
+ package android.net;
+ 
+ import java.net.InetAddress;
++import java.net.NetworkInterface;
++import java.net.InterfaceAddress;
++import java.net.SocketException;
++import java.io.BufferedReader;
++import java.io.FileReader;
++import java.io.IOException;
++import java.util.Collections;
+ import java.util.ArrayList;
+ import java.util.List;
+ 
+-/* the host's link: DNS servers from /etc/resolv.conf, no addresses or routes listed (LinkAddress and
+- * RouteInfo are StubGen classes) */
++/* Read-only metadata about the active host link. No network settings are changed. */
+ public class LinkProperties {
+ 	/* the TV's answer about its DNS servers, for a minute: each question starts a process */
+ 	private static final long TV_DNS_MS = 60000;
+@@ -47,12 +53,104 @@ public class LinkProperties {
+ 		return best;
+ 	}
+ 
+-	public List getLinkAddresses() {
+-		return new ArrayList();
++	public List<LinkAddress> getLinkAddresses() {
++		ArrayList<LinkAddress> out = new ArrayList<>();
++		String iface = getInterfaceName();
++		if (iface == null) return Collections.emptyList();
++		try {
++			NetworkInterface network = NetworkInterface.getByName(iface);
++			if (network == null || !network.isUp()) return Collections.emptyList();
++			for (InterfaceAddress entry : network.getInterfaceAddresses()) {
++				InetAddress address = entry.getAddress();
++				int prefix = entry.getNetworkPrefixLength();
++				if (address == null || address.isAnyLocalAddress() || address.isMulticastAddress() || prefix < 0 || prefix > address.getAddress().length * 8) continue;
++				LinkAddress link = new LinkAddress(address, prefix);
++				if (!out.contains(link)) out.add(link);
++			}
++		} catch (SocketException | SecurityException e) {
++			// An inaccessible interface cannot be described reliably.
++		}
++		return Collections.unmodifiableList(out);
++	}
++
++	public List<RouteInfo> getRoutes() {
++		String iface = getInterfaceName();
++		if (iface == null) return Collections.emptyList();
++		ArrayList<RouteInfo> out = new ArrayList<>();
++		try (BufferedReader r = new BufferedReader(new FileReader("/proc/net/route"))) {
++			out.addAll(readIpv4Routes(r, iface));
++		} catch (IOException | SecurityException e) {}
++		try (BufferedReader r = new BufferedReader(new FileReader("/proc/net/ipv6_route"))) {
++			out.addAll(readIpv6Routes(r, iface));
++		} catch (IOException | SecurityException e) {}
++		return Collections.unmodifiableList(out);
++	}
++
++	/* /proc/net/route encodes IPv4 words in little-endian order. Return only up,
++	 * non-reject unicast entries for the exact link, never routes from a different interface. */
++	static List<RouteInfo> readIpv4Routes(BufferedReader reader, String iface) throws IOException {
++		ArrayList<RouteInfo> routes = new ArrayList<>();
++		if (iface == null) return routes;
++		String line;
++		while ((line = reader.readLine()) != null) {
++			String[] f = line.trim().split("\\s+");
++			if (f.length < 8 || !iface.equals(f[0])) continue;
++			try {
++				long flags = Long.parseLong(f[3], 16);
++				if ((flags & 0x201) != 1) continue;
++				byte[] mask = routeBytes(f[7], 4, true);
++				int prefix = maskPrefix(mask);
++				InetAddress dest = InetAddress.getByAddress(routeBytes(f[1], 4, true));
++				InetAddress gateway = InetAddress.getByAddress(routeBytes(f[2], 4, true));
++				if ((flags & 2) == 0) gateway = null;
++				RouteInfo route = new RouteInfo(new IpPrefix(dest, prefix), gateway, iface);
++				if (!routes.contains(route)) routes.add(route);
++			} catch (IllegalArgumentException | java.net.UnknownHostException e) {
++				// A malformed row is not a real route; continue with the rest of the table.
++			}
++		}
++		return routes;
++	}
++
++	/* IPv6 route fields are in network order. Source-specific routes cannot be
++	 * represented by Android RouteInfo, so do not misreport them as generic routes. */
++	static List<RouteInfo> readIpv6Routes(BufferedReader reader, String iface) throws IOException {
++		ArrayList<RouteInfo> routes = new ArrayList<>();
++		if (iface == null) return routes;
++		String line;
++		while ((line = reader.readLine()) != null) {
++			String[] f = line.trim().split("\\s+");
++			if (f.length < 10 || !iface.equals(f[9])) continue;
++			try {
++				if (!f[2].equals("00000000000000000000000000000000") || Integer.parseInt(f[3], 16) != 0) continue;
++				long flags = Long.parseLong(f[8], 16);
++				if ((flags & 0x201) != 1) continue;
++				int prefix = Integer.parseInt(f[1], 16);
++				InetAddress dest = InetAddress.getByAddress(routeBytes(f[0], 16, false));
++				InetAddress gateway = InetAddress.getByAddress(routeBytes(f[4], 16, false));
++				RouteInfo route = new RouteInfo(new IpPrefix(dest, prefix), gateway, iface);
++				if (!routes.contains(route)) routes.add(route);
++			} catch (IllegalArgumentException | java.net.UnknownHostException e) {}
++		}
++		return routes;
++	}
++
++	private static byte[] routeBytes(String hex, int length, boolean littleEndian) {
++		if (hex.length() != length * 2 || !hex.matches("[0-9a-fA-F]+")) throw new IllegalArgumentException("bad address field");
++		byte[] out = new byte[length];
++		for (int i = 0; i < length; i++) out[littleEndian ? length - 1 - i : i] = (byte)Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
++		return out;
+ 	}
+ 
+-	public List getRoutes() {
+-		return new ArrayList();
++	private static int maskPrefix(byte[] mask) {
++		int prefix = 0;
++		boolean zero = false;
++		for (byte b : mask) for (int bit = 7; bit >= 0; bit--) {
++			boolean one = ((b >>> bit) & 1) != 0;
++			if (one && zero) throw new IllegalArgumentException("non-contiguous netmask");
++			if (one) prefix++; else zero = true;
++		}
++		return prefix;
+ 	}
+ 
+ 	public List<InetAddress> getDnsServers() {
+diff --git a/src/api-impl/android/net/RouteInfo.java b/src/api-impl/android/net/RouteInfo.java
+new file mode 100755
+index 0000000..dafa283
+--- /dev/null
++++ b/src/api-impl/android/net/RouteInfo.java
+@@ -0,0 +1,48 @@
++package android.net;
++
++import android.os.Parcel;
++import android.os.Parcelable;
++import java.net.InetAddress;
++import java.net.UnknownHostException;
++import java.util.Objects;
++
++/** An observed unicast route on a network interface. */
++public final class RouteInfo implements Parcelable {
++    public static final int RTN_UNICAST = 1;
++    public static final int RTN_UNREACHABLE = 7;
++    public static final int RTN_THROW = 9;
++    private final IpPrefix destination;
++    private final InetAddress gateway;
++    private final String iface;
++    public RouteInfo(IpPrefix destination, InetAddress gateway, String iface) {
++        if (destination == null && gateway == null) throw new IllegalArgumentException("Missing destination and gateway");
++        if (destination == null) destination = new IpPrefix(new byte[gateway.getAddress().length], 0);
++        int size = destination.getRawAddress().length;
++        if (gateway != null && gateway.getAddress().length != size) throw new IllegalArgumentException("Address families differ");
++        if (gateway == null) { try { gateway = InetAddress.getByAddress(new byte[size]); } catch (UnknownHostException e) { throw new AssertionError(e); } }
++        this.destination = destination; this.gateway = gateway; this.iface = iface;
++    }
++    public RouteInfo(IpPrefix dest, InetAddress gateway) { this(dest, gateway, null); }
++    public RouteInfo(IpPrefix dest) { this(dest, null, null); }
++    public RouteInfo(InetAddress gateway) { this(null, gateway, null); }
++    public IpPrefix getDestination() { return destination; }
++    public InetAddress getGateway() { return gateway; }
++    public String getInterface() { return iface; }
++    public boolean hasGateway() { return !gateway.isAnyLocalAddress(); }
++    public boolean isDefaultRoute() { return destination.getPrefixLength() == 0; }
++    public boolean isHostRoute() { return destination.getPrefixLength() == destination.getRawAddress().length * 8; }
++    public boolean isIPv4Default() { return isDefaultRoute() && destination.isIPv4(); }
++    public boolean isIPv6Default() { return isDefaultRoute() && destination.isIPv6(); }
++    public int getType() { return RTN_UNICAST; }
++    public int getMtu() { return 0; } // no per-route MTU is exposed by the proc route table
++    public boolean matches(InetAddress addr) { return destination.contains(addr); }
++    public boolean equals(Object other) { if (!(other instanceof RouteInfo)) return false; RouteInfo that=(RouteInfo)other; return destination.equals(that.destination) && gateway.equals(that.gateway) && Objects.equals(iface,that.iface); }
++    public int hashCode() { return Objects.hash(destination,gateway,iface); }
++    public String toString() { return destination + " -> " + gateway.getHostAddress() + " " + iface; }
++    public int describeContents() { return 0; }
++    public void writeToParcel(Parcel out,int flags) { destination.writeToParcel(out,flags); out.writeByteArray(gateway.getAddress()); out.writeString(iface); }
++    public static final Parcelable.Creator<RouteInfo> CREATOR = new Parcelable.Creator<RouteInfo>() {
++        public RouteInfo createFromParcel(Parcel in) { try { return new RouteInfo(IpPrefix.CREATOR.createFromParcel(in), InetAddress.getByAddress(in.createByteArray()), in.readString()); } catch(UnknownHostException e) { throw new IllegalArgumentException(e); } }
++        public RouteInfo[] newArray(int size) { return new RouteInfo[size]; }
++    };
++}
+-- 
+2.53.0
+
