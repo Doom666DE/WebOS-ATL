@@ -30,9 +30,9 @@ class Helper:
                    ATLVDEC_SDL="0", ATLVDEC_EARLY="0", SFSTUB_LOG=self.tmp + "/p.log", **env)
         self.p = subprocess.Popen([exe, self.sock], env=env, stderr=open(self.tmp + "/err", "w"))
 
-    def open(self, codec=1, flags=3, hdr=False, transfer=1):
+    def open(self, codec=1, flags=3, hdr=False, transfer=1, fps=24000):
         s = T.connect(self.sock)
-        o = struct.pack("<IIIII8B", codec, 1920, 1080, flags, 24000, 16 if hdr else transfer, 9 if hdr else 1, 9 if hdr else 1, 0, hdr, hdr, 0, 0)
+        o = struct.pack("<IIIII8B", codec, 1920, 1080, flags, fps, 16 if hdr else transfer, 9 if hdr else 1, 9 if hdr else 1, 0, hdr, hdr, 0, 0)
         T.send(s, T.AVD_OPEN, o + b"\0" * (56 - len(o)))
         assert T.result(s, 40)[0] == 0
         return s
@@ -183,6 +183,25 @@ def same_kind(exe, cli):
     h.end()
 
 
+def rate_change(exe, cli):
+    h = Helper(exe)
+    s = h.open(flags=1, fps=23976)
+    play(s, 0, 0, 12)
+    T.send(s, T.AVD_CLOSE), s.close()
+    time.sleep(.3)
+    s = h.open(flags=1, fps=25000)
+    time.sleep(.3)
+    check("23.976 -> 25 fps at identical codec and size: fresh Load", h.log().count("atlvdec: starfish: Load ->") == 2 and '"videoFpsValue":25,"videoFpsScale":1' in h.log(), "loads=%d; reused=%s" % (h.log().count("atlvdec: starfish: Load ->"), "timeline spliced" in h.log()))
+    h.end()
+    h = Helper(exe)
+    s = h.open(flags=1, fps=23976)
+    play(s, 0, 0, 12)
+    T.send(s, T.AVD_CLOSE), s.close()
+    time.sleep(.3)
+    s = h.open(flags=1, fps=23976)
+    check("same frame rate at identical codec and size: reuse", h.log().count("atlvdec: starfish: Load ->") == 1 and "timeline spliced" in h.log(), "loads=%d; reused=%s; log=%s" % (h.log().count("atlvdec: starfish: Load ->"), "timeline spliced" in h.log(), " | ".join(l for l in h.log().splitlines() if "OPEN" in l or "Load ->" in l or "CLOSE" in l or "fresh process" in l or "timeline spliced" in l)))
+    h.end()
+
 def refused(exe, cli):
     h = Helper(exe, SFSTUB_NO_LOAD="1")
     s = h.open()
@@ -272,8 +291,10 @@ def closed_playing(exe, cli):
 with tempfile.TemporaryDirectory() as out:
     exe, cli = T.build(out)
     cases = [(second_video, "44.1 kHz", 44100, 2), (second_video, "mono", 48000, 1), (second_video, "no sound", 0, 0),
-             (sound_without_frame,), (before_the_load,), (same_kind,), (refused,), (refused_twice,), (refused_sound,),
+             (sound_without_frame,), (before_the_load,), (same_kind,), (rate_change,), (refused,), (refused_twice,), (refused_sound,),
              (late_track,), (closed_playing,)]
+    if "--rate-change" in sys.argv:
+        cases = [(rate_change,)]
     with ThreadPoolExecutor(4) as pool:  # they mostly wait
         for f in [pool.submit(c[0], exe, cli, *c[1:]) for c in cases]:
             f.result()

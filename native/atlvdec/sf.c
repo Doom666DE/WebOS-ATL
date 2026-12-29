@@ -1942,7 +1942,9 @@ static int hdr_kind(uint32_t transfer) /* what setHdrInfo declares with the Load
 
 int sf_same_stream(const struct avd_open *o)
 {
+	/* The Load declares the frame rate and initializes frame_us/corr_step_us. A rate change needs a new Load. */
 	return (loaded || pair_wait) && o->codec == cur.codec && o->width == cur.width && o->height == cur.height &&
+	       o->fps_milli == cur.fps_milli &&
 	       o->dolby_profile == cur.dolby_profile && hdr_kind(o->transfer) == hdr_kind(cur.transfer);
 }
 
