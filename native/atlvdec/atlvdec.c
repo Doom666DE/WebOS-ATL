@@ -48,6 +48,7 @@
 #include "caps.h"
 #include "proto.h"
 #include "ssguard.h"
+#include "socket_owner.h"
 #include "sf.h"
 
 /* NDL_directmedia v2 types (layout from ss4s / webos-userland NDL_directmedia_types.h) */
@@ -646,7 +647,7 @@ static int want_starfish(const struct avd_open *o, char *why, size_t n)
 
 /* fresh process for the next Starfish pipeline (see sf_need_fresh): exec ourselves with the listening socket, this
  * client and its OPEN, so ATL sees no gap (the client stays connected, the reply comes from the new process) */
-static int g_ls = -1, g_als = -1;
+static int g_ls = -1, g_als = -1, g_owner = -1;
 static char **g_argv;
 static void sq_drop(void);
 static const char *pending_path(void)
@@ -670,6 +671,8 @@ static void fresh_exec(int cl, const struct avd_open *o)
 	snprintf(b, sizeof(b), "%d", g_ls), setenv("ATLVDEC_LISTEN_FD", b, 1);
 	snprintf(b, sizeof(b), "%d", cl), setenv("ATLVDEC_CLIENT_FD", b, 1);
 	setenv("ATLVDEC_PENDING_OPEN", pp, 1);
+	snprintf(b, sizeof(b), "%d", g_owner), setenv("ATLVDEC_OWNER_FD", b, 1);
+	fcntl(g_owner, F_SETFD, 0);
 	if (g_als >= 0) /* Mode B's audio socket; its track (bound to this pipeline) is dropped and goes back to ALSA */
 		snprintf(b, sizeof(b), "%d", g_als), setenv("ATLVDEC_ALISTEN_FD", b, 1);
 	for (int fd = g_ls, i = 0; i < 3; fd = i == 0 ? cl : g_als, i++) {
@@ -684,6 +687,8 @@ static void fresh_exec(int cl, const struct avd_open *o)
 	execv("/proc/self/exe", g_argv);
 	LOG("re-exec failed: %s (staying in this process)", strerror(errno));
 	unsetenv("ATLVDEC_LISTEN_FD"), unsetenv("ATLVDEC_CLIENT_FD"), unsetenv("ATLVDEC_PENDING_OPEN"), unsetenv("ATLVDEC_ALISTEN_FD");
+	unsetenv("ATLVDEC_OWNER_FD");
+	fcntl(g_owner, F_SETFD, FD_CLOEXEC);
 	if (g_als >= 0)
 		fcntl(g_als, F_SETFD, FD_CLOEXEC);
 	unlink(pp);
@@ -1295,7 +1300,18 @@ int main(int argc, char **argv)
 
 	g_argv = argv;
 	struct sockaddr_un a = {.sun_family = AF_UNIX};
+	if (strlen(argv[1]) >= sizeof(a.sun_path)) {
+		LOG("socket path too long");
+		return 1;
+	}
 	snprintf(a.sun_path, sizeof(a.sun_path), "%s", argv[1]);
+	const char *owner_env = getenv("ATLVDEC_OWNER_FD");
+	g_owner = socket_owner_acquire(a.sun_path, owner_env ? atoi(owner_env) : -1);
+	unsetenv("ATLVDEC_OWNER_FD");
+	if (g_owner < 0) {
+		LOG("cannot claim decoder socket ownership: %s", strerror(errno));
+		return 1;
+	}
 	int ls = -1, inherited_cl = -1;
 	struct avd_open pend;
 	int have_pend = 0;

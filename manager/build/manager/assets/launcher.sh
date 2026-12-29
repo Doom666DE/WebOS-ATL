@@ -310,7 +310,10 @@ fi
 ( while sleep 60; do trim; cbetrim; [ "$GPUENV" = ATL_GPU_WL=1 ] && rm -f "$R/gpu-failed"; done ) < /dev/null > /dev/null 2>&1 &
 TRIM=$!
 # the helper must not outlive the app: one stuck in NDL holds the TV's only video decoder
-vstop() { [ -n "$VDEC" ] || return; kill $VDEC 2>/dev/null; i=0; while kill -0 $VDEC 2>/dev/null && [ $i -lt 30 ]; do sleep 0.2; i=$((i+1)); done; kill -9 $VDEC 2>/dev/null; rm -f "$V" "$V.a" "$V.awake" "$V.playing" "$V.winid" "$V.winid.region"; }
+# Never unlink the shared decoder sockets here: a duplicate launcher whose
+# helper was refused could otherwise unlink the live owner's sockets on exit.
+# The helper cleans its owned endpoints at normal exit or next startup.
+vstop() { [ -n "$VDEC" ] || return; kill $VDEC 2>/dev/null; i=0; while kill -0 $VDEC 2>/dev/null && [ $i -lt 30 ]; do sleep 0.2; i=$((i+1)); done; kill -9 $VDEC 2>/dev/null; wait "$VDEC" 2>/dev/null || true; }
 stop() { o "$1"; rec "{\"ev\": \"end\", \"t\": $(date +%s), \"up\": $(up), \"how\": \"closed (stopped by webOS: $1)\"}"; kill $TRIM 2>/dev/null; kill $ATL 2>/dev/null; sleep 1; kill -9 $ATL 2>/dev/null; kill $SHIM 2>/dev/null; vstop; exit 0; }
 trap 'stop TERM' TERM
 trap 'stop INT' INT
