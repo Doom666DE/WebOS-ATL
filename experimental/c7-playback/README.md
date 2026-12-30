@@ -6,6 +6,7 @@ These Java 8 components isolate reusable parts of a webOS 3 playback experiment.
 | --- | --- | --- |
 | FilmBuffer | Reserves input space for the largest known adaptive format and rejects oversized copies | Two size classes used by the experimental element path |
 | WindowSlot | Finds a sufficiently large ancestor for a collapsed child inside the same window | Callers supply a view adapter and check the owner |
+| LayoutScale | Cross-checks resource and configuration density, dp and window pixels | Full-window layouts with integer scaling and a fixed orientation. Never limits a media track |
 | PlaybackClock | Bounds progress by measured time and submitted samples | 1001-tick video cadence and 48 kHz audio |
 | AudioTimeline | Keeps the video origin when an audio track is replaced | Same-format track changes, with early and late limits |
 | OutputBinding | Tracks one surface and independent audio and video claims | Bookkeeping only. Authorization and output policy belong to the caller |
@@ -42,7 +43,7 @@ Run `python3 experimental/c7-playback/android/test_survey.py` to test the query 
 
 ## Media3 host comparison
 
-The optional host fixture uses two synthetic decoder lists with the Media3 1.5.1 renderer and selector. Only one list includes a separate secure decoder. Both receive the same seven numeric format descriptions. Each run checks default selection and two explicit limits. An empty DRM descriptor exercises format queries on the host. There is no media, session, network request or device application in this comparison.
+The optional host fixture uses two synthetic decoder lists with the Media3 1.5.1 renderer and selector. Only one list includes a separate secure decoder. Both receive the same seven numeric format descriptions. Each run checks a UHD viewport, two explicit limits (bitrate and dimensions) and three smaller viewports (960×540, 1280×720 and 1920×1080). The smaller viewports model what would happen if a caller used those values as pixel dimensions. No application parameters are inferred. An empty DRM descriptor exercises format queries on the host. There is no media, session, network request or device application in this comparison.
 
 Use a JDK with Python 3 and your own local dependencies. The dependency root contains `aar/<artifact>-1.5.1/classes.jar` from extracted Media3 AARs and `deps/*.jar` for their dependencies.
 

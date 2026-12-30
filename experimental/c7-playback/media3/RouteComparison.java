@@ -58,9 +58,14 @@ public class RouteComparison {
         catch(Exception e){throw new AssertionError(e);}
       }
     };
-    for(int test=0;test<3;test++){
+    // The last three cases test a hypothetical viewport provided by an app.
+    // Layout dp have no effect unless the caller uses them as video pixels.
+    int[][] viewports={{3840,2160},{3840,2160},{3840,2160},{960,540},{1280,720},{1920,1080}};
+    String[] expected={"3840,2560,1920,1280,960,640,416","960,640,416","960,640,416",
+                       "960,640,416","1280,960,640,416","1920,1280,960,640,416"};
+    for(int test=0;test<viewports.length;test++){
       DefaultTrackSelector.Parameters.Builder p=new DefaultTrackSelector.Parameters.Builder();
-      p.setViewportSize(3840,2160,false);
+      p.setViewportSize(viewports[test][0],viewports[test][1],false);
       if(test==1)p.setMaxVideoBitrate(2000000);
       if(test==2)p.setMaxVideoSize(960,544);
       DefaultTrackSelector s=new DefaultTrackSelector(p.build(),new AdaptiveTrackSelection.Factory());
@@ -78,7 +83,7 @@ public class RouteComparison {
       for(int i=0;i<selection.length();i++)widths.add(""+selection.getFormat(i).width);
       String got=String.join(",",widths);
       System.out.println("selector "+test+" widths="+got);
-      if(!got.equals(test==0?"3840,2560,1920,1280,960,640,416":"960,640,416"))throw new AssertionError();
+      if(!got.equals(expected[test]))throw new AssertionError("case "+test+" expected "+expected[test]+" got "+got);
       s.release();
     }
  }
