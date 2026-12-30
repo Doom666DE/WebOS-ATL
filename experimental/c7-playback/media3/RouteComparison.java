@@ -60,14 +60,25 @@ public class RouteComparison {
     };
     // The last three cases test a hypothetical viewport provided by an app.
     // Layout dp have no effect unless the caller uses them as video pixels.
-    int[][] viewports={{3840,2160},{3840,2160},{3840,2160},{960,540},{1280,720},{1920,1080}};
+    int[][] viewports={{3840,2160},{3840,2160},{3840,2160},{960,540},{1280,720},{1920,1080},
+                       {3840,2160},{3840,2160},{3840,2160},{3840,2160}};
     String[] expected={"3840,2560,1920,1280,960,640,416","960,640,416","960,640,416",
-                       "960,640,416","1280,960,640,416","1920,1280,960,640,416"};
+                       "960,640,416","1280,960,640,416","1920,1280,960,640,416",
+                       "960,1280,640,416","960,640,416","960,640,416","960,640,416"};
     for(int test=0;test<viewports.length;test++){
       DefaultTrackSelector.Parameters.Builder p=new DefaultTrackSelector.Parameters.Builder();
       p.setViewportSize(viewports[test][0],viewports[test][1],false);
-      if(test==1)p.setMaxVideoBitrate(2000000);
-      if(test==2)p.setMaxVideoSize(960,544);
+      if(test==1 || test==6 || test==8)p.setMaxVideoBitrate(2000000);
+      if(test==2 || test==7 || test==9)p.setMaxVideoSize(960,544);
+      // Synthetic, host-only discriminator. A low average can have a high peak.
+      List<Format> input = new ArrayList<>();
+      for (Format f : formats) {
+        if (test >= 6 && f.width == 1280) {
+          f = f.buildUpon().setAverageBitrate(1500000)
+              .setPeakBitrate(test >= 8 ? 3200000 : Format.NO_VALUE).build();
+        }
+        input.add(f);
+      }
       DefaultTrackSelector s=new DefaultTrackSelector(p.build(),new AdaptiveTrackSelection.Factory());
       s.init(()->{},new BandwidthMeter(){
        public long getBitrateEstimate(){return 100000000;}
@@ -77,7 +88,7 @@ public class RouteComparison {
        public void removeEventListener(EventListener l){}
       });
       ExoTrackSelection selection=s.selectTracks(new RendererCapabilities[]{r},
-        new TrackGroupArray(new TrackGroup("model",formats.toArray(new Format[0]))),
+        new TrackGroupArray(new TrackGroup("model",input.toArray(new Format[0]))),
         new MediaSource.MediaPeriodId("model"),Timeline.EMPTY).selections[0];
       List<String> widths=new ArrayList<>();
       for(int i=0;i<selection.length();i++)widths.add(""+selection.getFormat(i).width);
