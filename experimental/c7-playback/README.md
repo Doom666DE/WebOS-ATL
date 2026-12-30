@@ -33,4 +33,10 @@ python3 runtime-build/tests/codec-flush-wait/run.py ../atl-c7-check
 
 The portable tests use synthetic values and fake view objects. The integrated device experiment used a separate application launcher, player host and operating-system playback service. Those integrations are outside this source set. The host checks make no claim about service eligibility, resolution or device certification.
 
+## Android decoder survey
+
+The optional Android API 24+ helper in `android/DecoderSurvey.java` runs after track selection. Pass only numeric format descriptors. It creates fresh MediaFormat objects for each lookup, without allocating codecs or starting sessions. The default query has no feature requirement. The secure and adaptive queries each require one feature. The combined result requires profile, bitrate, frame size, frame rate and format support on the same decoder. Check the separate feature results independently. None of the queries establishes a playback grant, negotiated resolution or audio track availability.
+
+Run `python3 experimental/c7-playback/android/test_survey.py` to test the query code with synthetic Java fixtures, including two decoders that individually satisfy different requirements. For Android builds, compile the helper against the Android SDK. The main runtime does not include it automatically.
+
 The new sources are licensed under GPL-3.0-only. See the [project license](../../LICENSE).
