@@ -7,6 +7,7 @@ These Java 8 components isolate reusable parts of a webOS 3 playback experiment.
 | FilmBuffer | Reserves input space for the largest known adaptive format and rejects oversized copies | Two size classes used by the experimental element path |
 | WindowSlot | Finds a sufficiently large ancestor for a collapsed child inside the same window | Callers supply a view adapter and check the owner |
 | LayoutScale | Cross-checks resource and configuration density, dp and window pixels | Full-window layouts with integer scaling and a fixed orientation. Never limits a media track |
+| VideoRouteFilter | Returns a subset of optional video decoders for compatibility tests | `nodv` omits Dolby Vision. `avc` omits Dolby Vision and HEVC. Other video families and audio are left alone |
 | PlaybackClock | Bounds progress by measured time and submitted samples | 1001-tick video cadence and 48 kHz audio |
 | AudioTimeline | Keeps the video origin when an audio track is replaced | Same-format track changes, with early and late limits |
 | OutputBinding | Tracks one surface and independent audio and video claims | Bookkeeping only. Authorization and output policy belong to the caller |
@@ -15,6 +16,8 @@ These Java 8 components isolate reusable parts of a webOS 3 playback experiment.
 | SharedCeiling | Compares the same metric across multiple complete groups and reports the limiting track indices | Assumes one fixed bound across comparable selections. Fully selected groups supply a lower bound only |
 | SelectionExport | Recognizes the numeric write order of a Media3 1.5.1 parameter bundle | Requires an actual export on one thread. A match does not establish active player state |
 | SecureInputPolicy | Rejects an explicit protected dispatch without an owned, bound session | An independent precondition. Never grants a license or declares codec support |
+
+The inventory filter accepts only the caller's existing rows, in the original order. Unknown modes leave the list unchanged. It does not convert an input stream, select a track or provide a decoder. Compare the selected group and its delivered subset independently. An application can switch groups, keep its existing group or fail if it has no supported alternative.
 
 Use the selection checks with indices in the original group. An unchanged subset can already be constrained before a late override. For a single metric, the largest included value and the smallest excluded value bound a possible ceiling. If different metrics explain the same subset, these checks cannot identify the parameter the player used. No check changes playback preferences.
 
