@@ -5,8 +5,8 @@ import java.util.Arrays;
 
 public final class SelectionExportTest {
     private static final int M = Integer.MAX_VALUE;
-    private static final String KEYS = "6789abcdefp2ij4q";
-    private static final int[] INPUT = {960,544,60,2000000,0,0,0,0,3840,2160,0,0,2,M,0,0};
+    private static final String KEYS = "6789abcdefp2ij4qr";
+    private static final int[] INPUT = {960,544,60,2000000,0,0,0,0,3840,2160,0,0,2,M,0,0,0};
     private static final int[] WANT = {960,544,60,2000000,3840,2160,2,M};
     private static final SelectionExport s = new SelectionExport();
     private static final Object a = new Object();
@@ -39,6 +39,6 @@ public final class SelectionExportTest {
         assert s.end(a,"o") == null;
         feed(-1,-1);
         assert Arrays.equals(s.end(a,"o"), WANT);
-        System.out.println("PASS 39 selection export checks");
+        System.out.println("PASS 41 selection export checks");
     }
 }

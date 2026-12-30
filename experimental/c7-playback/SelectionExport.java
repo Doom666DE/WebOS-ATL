@@ -10,7 +10,7 @@ import java.lang.ref.WeakReference;
  * The wire layout is version-specific. Ignore other versions on mismatch.
  */
 final class SelectionExport {
-    private static final String ORDER = "6789abcdefp2ij4q";
+    private static final String ORDER = "6789abcdefp2ij4qr";
     private WeakReference<Object> owner;
     private int step;
     private final int[] fields = new int[ORDER.length()];
