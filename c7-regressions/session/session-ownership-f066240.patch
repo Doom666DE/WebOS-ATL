@@ -1,0 +1,56 @@
+--- a/src/api-impl/android/media/MediaDrm.java
++++ b/src/api-impl/android/media/MediaDrm.java
+@@ -264,9 +264,18 @@
+ 		return null;
+ 	}
+ 
+-	public KeyRequest getKeyRequest(byte[] scope, byte[] init, String mimeType,
++	private byte[] ownedSessionLocked(byte[] scope) {
++		if (mReleased || scope == null) return null;
++		for (byte[] sid : mSessions)
++			if (Arrays.equals(sid, scope)) return sid;
++		return null;
++	}
++
++	public synchronized KeyRequest getKeyRequest(byte[] scope, byte[] init, String mimeType,
+ 			int keyType, HashMap<String, String> optionalParameters)
+ 			throws MediaDrmException {
++		if (mReleased || ((AtlDrmManager.isClearKey(mUuid) || keyType != KEY_TYPE_RELEASE) && ownedSessionLocked(scope) == null))
++			throw new MediaDrmException("ATL: invalid or closed session");
+ 		try {
+ 			byte[] data = mBackend.getKeyRequest(scope, init, mimeType, keyType, optionalParameters);
+ 			int type = mBackend.getKeyRequestType(scope);
+@@ -278,8 +287,11 @@
+ 		}
+ 	}
+ 
+-	public byte[] provideKeyResponse(byte[] scope, byte[] response)
++	public synchronized byte[] provideKeyResponse(byte[] scope, byte[] response)
+ 			throws MediaDrmException {
++		// Preserve provider-specific offline key-set responses.
++		if (mReleased || (AtlDrmManager.isClearKey(mUuid) && ownedSessionLocked(scope) == null))
++			throw new MediaDrmException("ATL: invalid or closed ClearKey session");
+ 		try {
+ 			return mBackend.provideKeyResponse(scope, response);
+ 		} catch (AtlDrmException e) {
+@@ -287,7 +299,8 @@
+ 		}
+ 	}
+ 
+-	public HashMap<String, String> queryKeyStatus(byte[] sessionId) {
++	public synchronized HashMap<String, String> queryKeyStatus(byte[] sessionId) {
++		if (ownedSessionLocked(sessionId) == null) return new HashMap<String, String>();
+ 		return mBackend.queryKeyStatus(sessionId);
+ 	}
+ 
+@@ -296,8 +309,8 @@
+ 		return c != null ? c.maxSecurityLevel : SECURITY_LEVEL_SW_SECURE_CRYPTO;
+ 	}
+ 
+-	public void removeKeys(byte[] sessionId) {
+-		if (mBackend != null)
++	public synchronized void removeKeys(byte[] sessionId) {
++		if (ownedSessionLocked(sessionId) != null)
+ 			mBackend.removeKeys(sessionId);
+ 	}
+ 

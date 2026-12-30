@@ -1,0 +1,10 @@
+FAIL foreign session status hidden
+FAIL foreign key request rejected
+FAIL foreign response rejected
+FAIL foreign removal ignored
+FAIL foreign close ignored
+FAIL closed session not resurrected
+FAIL released session rejected
+FAIL released original session rejected
+checks=16 failures=8
+checks=16 failures=0

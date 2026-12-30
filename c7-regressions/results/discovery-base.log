@@ -1,0 +1,6 @@
+PASS non-object manifest does not block valid plugin
+PASS invalid manifests never retain an obsolete activation
+FAIL schema rejects boolean ABI and keeps correct numeric ABI
+FAIL schema rejects float ABI and keeps correct numeric ABI
+PASS schema rejects unsupported ABI and keeps correct numeric ABI
+3/5 passed

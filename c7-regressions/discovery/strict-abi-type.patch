@@ -1,0 +1,11 @@
+--- a/manager/build/manager/drm_plugins.py
++++ b/manager/build/manager/drm_plugins.py
+@@ -63,7 +63,7 @@
+         raise ValueError("manifest.json is not valid JSON: %s" % e)
+     if not isinstance(m, dict):
+         raise ValueError("manifest.json must contain an object")
+-    if m.get("abi") != ABI or m.get("arch") != ARCH:
++    if type(m.get("abi")) is not int or m.get("abi") != ABI or m.get("arch") != ARCH:
+         raise ValueError("manifest.json is not for abi %d / %s" % (ABI, ARCH))
+     entry = m.get("entry")
+     probe = m.get("probe")
