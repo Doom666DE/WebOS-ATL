@@ -9,6 +9,10 @@ These Java 8 components isolate reusable parts of a webOS 3 playback experiment.
 | PlaybackClock | Bounds progress by measured time and submitted samples | 1001-tick video cadence and 48 kHz audio |
 | AudioTimeline | Keeps the video origin when an audio track is replaced | Same-format track changes, with early and late limits |
 | OutputBinding | Tracks one surface and independent audio and video claims | Bookkeeping only. Authorization and output policy belong to the caller |
+| SelectionBoundary | Compares initial and final track indices independent of ordering | Requires the same group, renderer and selection pass |
+| CeilingRange | Checks which inclusive upper limits could produce an observed subset | Assumes one positive integer metric and no other filter |
+
+Use the selection checks with indices in the original group. An unchanged subset can already be constrained before a late override. For a single metric, the largest included value and the smallest excluded value bound a possible ceiling. If different metrics explain the same subset, these checks cannot identify the parameter the player used. No check changes playback preferences.
 
 Run the checks from the repository root with Python 3 and a JDK supporting Java 8 targets.
 
