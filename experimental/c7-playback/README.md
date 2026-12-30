@@ -14,6 +14,7 @@ These Java 8 components isolate reusable parts of a webOS 3 playback experiment.
 | SelectionBoundary | Compares initial and final track indices independent of ordering | Requires the same group, renderer and selection pass |
 | CeilingRange | Checks which inclusive upper limits could produce an observed subset | Assumes one positive integer metric and no other filter |
 | SharedCeiling | Compares the same metric across multiple complete groups and reports the limiting track indices | Assumes one fixed bound across comparable selections. Fully selected groups supply a lower bound only |
+| CeilingComparison | Tests a size ceiling and a declared video bitrate ceiling independently against the entire adaptive set | Requires complete positive measurements. Matching both leaves the cause unresolved. Link speed and bandwidth estimates are separate metrics |
 | SelectionExport | Recognizes the numeric write order of a Media3 1.5.1 parameter bundle | Requires an actual export on one thread. A match does not establish active player state |
 | SecureInputPolicy | Rejects an explicit protected dispatch without an owned, bound session | An independent precondition. Never grants a license or declares codec support |
 
