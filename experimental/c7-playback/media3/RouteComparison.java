@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import androidx.media3.common.*;
+import androidx.media3.exoplayer.*;
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
+import androidx.media3.exoplayer.mediacodec.*;
+import java.util.*;
+import androidx.media3.exoplayer.trackselection.*;
+import androidx.media3.exoplayer.source.*;
+import androidx.media3.exoplayer.upstream.BandwidthMeter;
+import androidx.media3.datasource.TransferListener;
+import android.os.Handler;
+
+public class RouteComparison {
+ public static void main(String[] args)throws Exception{
+    for(boolean optionalDecoder:new boolean[]{false,true})compare(args,optionalDecoder);
+ }
+ // Host-only. No application, license, media or Android service is contacted.
+ static void compare(String[] args,boolean optionalDecoder)throws Exception{
+    System.out.println("model secure decoder="+optionalDecoder);
+    String mime=MimeTypes.VIDEO_DOLBY_VISION;
+    android.media.MediaCodecInfo.CodecCapabilities caps=new android.media.MediaCodecInfo.CodecCapabilities(false);
+    androidx.media3.exoplayer.mediacodec.MediaCodecInfo info=androidx.media3.exoplayer.mediacodec.MediaCodecInfo.newInstance("c7.model",mime,mime,caps,true,false,true,false,false);
+    androidx.media3.exoplayer.mediacodec.MediaCodecInfo protectedInfo=androidx.media3.exoplayer.mediacodec.MediaCodecInfo.newInstance(
+      "synthetic.secure",mime,mime,new android.media.MediaCodecInfo.CodecCapabilities(true),true,false,true,false,false);
+    if(!protectedInfo.secure||info.secure)throw new AssertionError("independent fixtures");
+    int[] secureLookups={0},plainLookups={0};
+    MediaCodecSelector codecs=(m,secure,tunnel)->{
+      if(secure&&mime.equals(m))secureLookups[0]++;
+      if(mime.equals(m)&&!secure&&!tunnel)plainLookups[0]++;
+      if(optionalDecoder&&secure&&!tunnel&&mime.equals(m))return Collections.singletonList(protectedInfo);
+      return mime.equals(m)&&!secure&&!tunnel?
+      Collections.singletonList(info):Collections.emptyList();};
+    List<Format> formats=new ArrayList<>();
+    for(String a:args){
+      String[] x=a.split(":");
+      Format f=new Format.Builder().setSampleMimeType(mime).setCodecs("dvhe.05."+x[0])
+       .setWidth(Integer.parseInt(x[1])).setHeight(Integer.parseInt(x[2])).setFrameRate(23.976f)
+       .setAverageBitrate(Integer.parseInt(x[3])).build();
+      Format marked=f.buildUpon().setDrmInitData(new DrmInitData(Collections.emptyList()))
+        .setCryptoType(C.CRYPTO_TYPE_FRAMEWORK).build();
+      int before=secureLookups[0],plainBefore=plainLookups[0];
+      int markedFlags=MediaCodecVideoRenderer.supportsFormat(null,codecs,marked);
+      if(secureLookups[0]<=before)throw new AssertionError("query missing");
+      if((plainLookups[0]==plainBefore)!=optionalDecoder)throw new AssertionError("unexpected path");
+      formats.add(marked);
+      int result=MediaCodecVideoRenderer.supportsFormat(null,codecs,f);
+      if(markedFlags!=result)throw new AssertionError("different flags "+markedFlags);
+      System.out.println(x[1]+" format="+RendererCapabilities.getFormatSupport(result)+" adaptive="+RendererCapabilities.getAdaptiveSupport(result));
+      if(RendererCapabilities.getFormatSupport(result)!=C.FORMAT_HANDLED)throw new AssertionError();
+    }
+    System.out.println("PASS matched marked and plain format flags for "+formats.size()+" variants");
+    RendererCapabilities r=new RendererCapabilities(){
+      public String getName(){return "Reference";}
+      public int getTrackType(){return C.TRACK_TYPE_VIDEO;}
+      public int supportsMixedMimeTypeAdaptation(){return ADAPTIVE_NOT_SUPPORTED;}
+      public int supportsFormat(Format f){
+        try{return MediaCodecVideoRenderer.supportsFormat(null,codecs,f);}
+        catch(Exception e){throw new AssertionError(e);}
+      }
+    };
+    for(int test=0;test<3;test++){
+      DefaultTrackSelector.Parameters.Builder p=new DefaultTrackSelector.Parameters.Builder();
+      p.setViewportSize(3840,2160,false);
+      if(test==1)p.setMaxVideoBitrate(2000000);
+      if(test==2)p.setMaxVideoSize(960,544);
+      DefaultTrackSelector s=new DefaultTrackSelector(p.build(),new AdaptiveTrackSelection.Factory());
+      s.init(()->{},new BandwidthMeter(){
+       public long getBitrateEstimate(){return 100000000;}
+       public TransferListener getTransferListener(){return null;}
+       public void addEventListener(Handler h,EventListener l){}
+
+       public void removeEventListener(EventListener l){}
+      });
+      ExoTrackSelection selection=s.selectTracks(new RendererCapabilities[]{r},
+        new TrackGroupArray(new TrackGroup("model",formats.toArray(new Format[0]))),
+        new MediaSource.MediaPeriodId("model"),Timeline.EMPTY).selections[0];
+      List<String> widths=new ArrayList<>();
+      for(int i=0;i<selection.length();i++)widths.add(""+selection.getFormat(i).width);
+      String got=String.join(",",widths);
+      System.out.println("selector "+test+" widths="+got);
+      if(!got.equals(test==0?"3840,2560,1920,1280,960,640,416":"960,640,416"))throw new AssertionError();
+      s.release();
+    }
+ }
+}
