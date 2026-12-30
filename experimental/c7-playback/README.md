@@ -44,7 +44,11 @@ Run `python3 experimental/c7-playback/android/test_survey.py` to test the query 
 
 ## Media3 host comparison
 
+The optional Android helper `RendererProbe` uses the Media3 1.5.1 video renderer with the platform's default decoder list. Supply numeric Dolby Vision profile 5 descriptors only. The output contains format, adaptive, hardware acceleration, decoder and tunneling support in that order. An empty DRM descriptor tests a lookup branch only. It cannot confirm authorization, decode performance or which tracks a different player accepts. No player is created and no media is opened by this helper.
+
 The optional host fixture uses two synthetic decoder lists with the Media3 1.5.1 renderer and selector. Only one list includes a separate secure decoder. Both receive the same seven numeric format descriptions. Each run checks a UHD viewport, two explicit limits (bitrate and dimensions) and three smaller viewports (960×540, 1280×720 and 1920×1080). The smaller viewports model what would happen if a caller used those values as pixel dimensions. No application parameters are inferred. An empty DRM descriptor exercises format queries on the host. There is no media, session, network request or device application in this comparison.
+
+The host runs both inventories with and without hardware acceleration, checking all five support fields for every format. The 40 selector checks cover four synthetic environments. No device capabilities are changed.
 
 Cases 6–9 deliberately put a synthetic 720p variant below the 540p variant in average bitrate. With a 2 Mbit/s cap the selector includes this 720p variant when its peak is unknown. A declared 3.2 Mbit/s peak excludes it again. The 960 × 544 size ceiling excludes it in both cases. These fixtures modify only host test data.
 

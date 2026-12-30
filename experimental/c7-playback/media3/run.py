@@ -51,5 +51,6 @@ with tempfile.TemporaryDirectory() as d:
  }}''')
  (t/'Point.java').write_text('''package android.graphics;public class Point{
  public int x,y;public Point(int x,int y){this.x=x;this.y=y;}}''')
- sp.run(['javac','-nowarn','-d',t,'-cp',cp,*t.glob('*.java'),src/'RouteComparison.java'],check=True)
+ sp.run(['javac','-nowarn','-d',t,'-cp',cp,*t.glob('*.java'),src/'RouteComparison.java',
+         src.parent/'android/RendererProbe.java'],check=True)
  sp.run(['java','-cp',cp,'RouteComparison',*rows],check=True)

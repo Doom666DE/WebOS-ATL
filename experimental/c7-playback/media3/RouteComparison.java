@@ -9,19 +9,30 @@ import androidx.media3.exoplayer.source.*;
 import androidx.media3.exoplayer.upstream.BandwidthMeter;
 import androidx.media3.datasource.TransferListener;
 import android.os.Handler;
+import org.webosatl.c7.RendererProbe;
 
 public class RouteComparison {
  public static void main(String[] args)throws Exception{
-    for(boolean optionalDecoder:new boolean[]{false,true})compare(args,optionalDecoder);
+    for (int[] invalid : new int[][]{{0,1,1,1,1},{10,1,1,1,1},{1,0,1,1,1},
+        {1,8193,1,1,1},{1,1,4321,1,1},{1,1,0,1,1},{1,1,1,0,1},{1,1,1,240001,1},{1,1,1,1,0}}) {
+      try {
+        RendererProbe.descriptor(invalid[0],invalid[1],invalid[2],invalid[3],invalid[4],false);
+        throw new AssertionError("invalid format");
+      } catch(IllegalArgumentException expected) {}
+    }
+    for (boolean accelerated : new boolean[]{false,true}) {
+      for (boolean optionalDecoder : new boolean[]{false,true}) compare(args,optionalDecoder,accelerated);
+    }
  }
  // Host-only. No application, license, media or Android service is contacted.
- static void compare(String[] args,boolean optionalDecoder)throws Exception{
-    System.out.println("model secure decoder="+optionalDecoder);
+ static void compare(String[] args,boolean optionalDecoder,boolean accelerated)throws Exception{
+    System.out.println("model secure decoder="+optionalDecoder+" accelerated="+accelerated);
     String mime=MimeTypes.VIDEO_DOLBY_VISION;
     android.media.MediaCodecInfo.CodecCapabilities caps=new android.media.MediaCodecInfo.CodecCapabilities(false);
-    androidx.media3.exoplayer.mediacodec.MediaCodecInfo info=androidx.media3.exoplayer.mediacodec.MediaCodecInfo.newInstance("c7.model",mime,mime,caps,true,false,true,false,false);
+    androidx.media3.exoplayer.mediacodec.MediaCodecInfo info=androidx.media3.exoplayer.mediacodec.MediaCodecInfo.newInstance(
+      "c7.model",mime,mime,caps,accelerated,!accelerated,true,false,false);
     androidx.media3.exoplayer.mediacodec.MediaCodecInfo protectedInfo=androidx.media3.exoplayer.mediacodec.MediaCodecInfo.newInstance(
-      "synthetic.secure",mime,mime,new android.media.MediaCodecInfo.CodecCapabilities(true),true,false,true,false,false);
+      "synthetic.secure",mime,mime,new android.media.MediaCodecInfo.CodecCapabilities(true),accelerated,!accelerated,true,false,false);
     if(!protectedInfo.secure||info.secure)throw new AssertionError("independent fixtures");
     int[] secureLookups={0},plainLookups={0};
     MediaCodecSelector codecs=(m,secure,tunnel)->{
@@ -33,11 +44,14 @@ public class RouteComparison {
     List<Format> formats=new ArrayList<>();
     for(String a:args){
       String[] x=a.split(":");
-      Format f=new Format.Builder().setSampleMimeType(mime).setCodecs("dvhe.05."+x[0])
-       .setWidth(Integer.parseInt(x[1])).setHeight(Integer.parseInt(x[2])).setFrameRate(23.976f)
-       .setAverageBitrate(Integer.parseInt(x[3])).build();
-      Format marked=f.buildUpon().setDrmInitData(new DrmInitData(Collections.emptyList()))
-        .setCryptoType(C.CRYPTO_TYPE_FRAMEWORK).build();
+      int level=Integer.parseInt(x[0]), w=Integer.parseInt(x[1]), h=Integer.parseInt(x[2]);
+      int bitrate=Integer.parseInt(x[3]);
+      Format f=RendererProbe.descriptor(level,w,h,23976,bitrate,false);
+      Format marked=RendererProbe.descriptor(level,w,h,23976,bitrate,true);
+      if (!("dvhe.05."+x[0]).equals(f.codecs) || f.drmInitData!=null ||
+          marked.drmInitData==null || marked.drmInitData.schemeDataCount!=0 ||
+          marked.width!=w || marked.height!=h || marked.bitrate!=bitrate ||
+          marked.frameRate!=23.976f) throw new AssertionError("descriptor mismatch");
       int before=secureLookups[0],plainBefore=plainLookups[0];
       int markedFlags=MediaCodecVideoRenderer.supportsFormat(null,codecs,marked);
       if(secureLookups[0]<=before)throw new AssertionError("query missing");
@@ -45,6 +59,8 @@ public class RouteComparison {
       formats.add(marked);
       int result=MediaCodecVideoRenderer.supportsFormat(null,codecs,f);
       if(markedFlags!=result)throw new AssertionError("different flags "+markedFlags);
+      String expectedFlags = accelerated ? "4_8_64_128_0" : "4_8_0_128_0";
+      if(!RendererProbe.flags(result).equals(expectedFlags))throw new AssertionError(RendererProbe.flags(result));
       System.out.println(x[1]+" format="+RendererCapabilities.getFormatSupport(result)+" adaptive="+RendererCapabilities.getAdaptiveSupport(result));
       if(RendererCapabilities.getFormatSupport(result)!=C.FORMAT_HANDLED)throw new AssertionError();
     }
