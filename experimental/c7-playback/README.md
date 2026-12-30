@@ -22,6 +22,14 @@ The inventory filter accepts only the caller's existing rows, in the original or
 
 Use the selection checks with indices in the original group. An unchanged subset can already be constrained before a late override. For a single metric, the largest included value and the smallest excluded value bound a possible ceiling. If different metrics explain the same subset, these checks cannot identify the parameter the player used. No check changes playback preferences.
 
+Run `python3 scan_variants.py FILE` on one prefiltered numeric event file per process.
+The scanner matches group and selection counts and indexed variants by report and renderer,
+then lists 720p and 1080p rows and any other rows where a 960 × 544 ceiling and a
+2,500,000 bit/s ceiling disagree. The last column indicates which hypothetical ceiling
+would admit the row. `same` means both agree. A pool entry alone proves neither license
+approval nor actual playback. Check the report sequence to distinguish lead-ins,
+fallback attempts and the main feature. Run `python3 test_scan_variants.py` for fixtures.
+
 The export check follows the [Media3 1.5.1 source](https://github.com/androidx/media/blob/1.5.1/libraries/common/src/main/java/androidx/media3/common/TrackSelectionParameters.java). The numeric fields are version-dependent. Only a complete matching sequence yields video width, height, frame rate, bitrate, viewport width and height, audio channel count and audio bitrate in that order. Treat no match as unknown. Do not substitute defaults or use a match to grant playback capabilities.
 
 Run the checks from the repository root with Python 3 and a JDK supporting Java 8 targets.
